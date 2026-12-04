@@ -20,7 +20,7 @@ import { CurrentLocationIcon } from "./components/CurrentLocationIcon";
 import { Search } from "./components/Search";
 import { CategoryFilter } from "./components/CategoryFilter";
 import { SpotList } from "./components/SpotList";
-import googleMapAPI from "../utils/googlemaps";
+import { isSearchable, toSearchResults, zoomForResult } from "./utils/placeSearch";
 import debounce from "lodash.debounce";
 import { useDebounce } from "use-debounce";
 import classnames from "classnames";
@@ -154,62 +154,77 @@ export function App({ gmApiKey, gaTag, coolingShelters = false, initialLocale, i
     return true;
   };
 
-  // Each search looks up its places one by one, so an earlier, shorter query
-  // can answer after a later one. Only the latest is shown (and announced).
+  // Searches can answer out of order, so an earlier, shorter query can answer
+  // after a later one. Only the latest is shown (and announced).
   const latestSearchRef = useRef(null);
   const handleSearchQuery = (query) => {
     latestSearchRef.current = query;
-    googleMapFn.search(query, (places) => {
-      if (latestSearchRef.current === query) searchResultCallback(places);
-    });
+    if (!isSearchable(query)) {
+      setResults([]);
+      return;
+    }
+    // The map's centre ranks nearby places first; nothing is left out.
+    const mapCenter = googleMapFn?.map?.getCenter?.();
+    const params = { query };
+    if (mapCenter) {
+      params.lat = mapCenter.lat();
+      params.lng = mapCenter.lng();
+    }
+    axios
+      .get("/search-places", { params })
+      .then((res) => toSearchResults(res.data))
+      .catch((e) => {
+        console.log("place search failed", e);
+        return [];
+      })
+      .then((places) => {
+        if (latestSearchRef.current === query) setResults(places);
+      });
   };
 
   const handleReset = () => {
+    latestSearchRef.current = null;
     setQuery("");
     setResults([]);
   };
 
-  const searchResultCallback = (results) => {
-    setResults(results || []);
-  };
-
-  const handleResultClick = async (result) => {
+  const handleResultClick = (result) => {
     /*ReactGA.event({
       category: 'Search',
       action: 'Clicked search result',
-      label: result.formatted_address,
+      label: result.address,
     });*/
-    // Suggestions carry no position: only the picked one is looked up.
-    const position = await googleMapFn.lookupPlace(result.place_id);
-    if (!position) return;
-    const { lat, lng } = position;
-
-    const resultLat = String(lat).slice(0, 6);
-    const resultLng = String(lng).slice(0, 7);
-
-    const newPlaces = taps.map((tap) => {
-      const tapLat = String(tap.latitude).slice(0, 6);
-      const tapLng = String(tap.longitude).slice(0, 7);
-      if (
-        resultLat === tapLat &&
-        resultLng === tapLng &&
-        tap.category_id === 4
-      ) {
-        return {
-          ...tap,
-          isSearch: true,
-        };
-      }
-      return {
-        ...tap,
-        isSearch: false,
-      };
-    });
-
-    setCenter({ lat, lng });
-    setZoom(17);
-    setTaps(newPlaces);
+    latestSearchRef.current = null;
     setResults([]);
+
+    const target = { lat: result.latitude, lng: result.longitude };
+    setCenter(target);
+    setZoom(zoomForResult(result));
+    // The spot picked is drawn larger than the rest.
+    setTaps((currentTaps) =>
+      currentTaps.map((tap) => ({
+        ...tap,
+        isSearch: result.tapId != null && tap.id === result.tapId,
+      }))
+    );
+
+    // A refill spot opens its card, as a marker click does, once its details
+    // are in. The map has already moved there in case they never come.
+    if (result.slug) {
+      axios
+        .get(`/get-refill-spot/${result.slug}`)
+        .then((res) => {
+          const tap = { ...res.data, isSearch: true };
+          setTaps((currentTaps) =>
+            currentTaps.some((t) => t.id === tap.id)
+              ? currentTaps
+              : [...currentTaps, tap]
+          );
+          onMarkerClickRef.current(tap.id, { tap });
+        })
+        .catch((e) => console.log("error fetching refill spot", e));
+    }
+
     if (Object.keys(coordinate).length > 0) {
       getTapsWhenMapsMoved(coordinate);
     }
@@ -1170,7 +1185,6 @@ export function App({ gmApiKey, gaTag, coolingShelters = false, initialLocale, i
             key: gmApiKey,
             language: locale,
             region: locale,
-            libraries: ["places"],
           }}
           center={center}
           zoom={zoom}
@@ -1179,7 +1193,7 @@ export function App({ gmApiKey, gaTag, coolingShelters = false, initialLocale, i
           defaultZoom={gmDefaultProps.zoom}
           onTilesLoaded={onFirstTilesLoaded}
           onGoogleApiLoaded={({map, maps}) => {
-            setGoogleMapFn(googleMapAPI(map, maps));
+            setGoogleMapFn({ map, maps });
           }}
           yesIWantToUseGoogleMapApiInternals
           onChildClick={onMarkerClick}
