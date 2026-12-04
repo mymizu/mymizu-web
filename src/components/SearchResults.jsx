@@ -33,7 +33,7 @@ export function SearchResults({
           {results.filter(Boolean).map((result, index) => {
             return (
               <li
-                key={result.name + result.formatted_address}
+                key={result.place_id || result.name + result.formatted_address}
                 id={resultId(index)}
                 role="option"
                 aria-selected={index === activeIndex}
