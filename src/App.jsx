@@ -173,15 +173,16 @@ export function App({ gmApiKey, gaTag, coolingShelters = false, initialLocale, i
     setResults(results || []);
   };
 
-  const handleResultClick = (result) => {
+  const handleResultClick = async (result) => {
     /*ReactGA.event({
       category: 'Search',
       action: 'Clicked search result',
       label: result.formatted_address,
     });*/
-    const { location } = result.geometry;
-    const lat = location.lat();
-    const lng = location.lng();
+    // Suggestions carry no position: only the picked one is looked up.
+    const position = await googleMapFn.lookupPlace(result.place_id);
+    if (!position) return;
+    const { lat, lng } = position;
 
     const resultLat = String(lat).slice(0, 6);
     const resultLng = String(lng).slice(0, 7);

@@ -1,40 +1,36 @@
+// The map's place search, without Place Details.
+//
+// Typing asks Autocomplete for suggestions, which carry a name and a
+// description but no position. Only the suggestion that's picked is looked up,
+// with the Geocoder by its place_id, for where to move the map. Place Details
+// used to be fetched for every suggestion before anything was picked, and was
+// most of the Places bill.
 function googleMapsAPI(map, maps) {
   const autoCompleteService = new maps.places.AutocompleteService();
-  const placeService = new maps.places.PlacesService(map);
+  const geocoder = new maps.Geocoder();
 
   const search = (input, callback) => {
-    autoCompleteService.getPlacePredictions(
-      {
-        input,
-      },
-      async (predictions) => {
-        if (!predictions) {
-          callback([]);
-          return;
-        }
-        const places = [];
-        for (let i = 0; i < predictions.length; i++) {
-          const resultLookupPlace = await lookupPlace(predictions[i].place_id);
-          places.push(resultLookupPlace);
-        }
-        callback(places);
-      }
-    );
-  };
-
-  const lookupPlace = (placeId) => {
-    return new Promise((resolve, reject) => {
-      placeService.getDetails(
-        {
-          placeId,
-          fields: ["icon", "name", "formatted_address", "geometry.location"],
-        },
-        (detailPlace) => {
-          resolve(detailPlace);
-        }
+    autoCompleteService.getPlacePredictions({ input }, (predictions) => {
+      callback(
+        (predictions || []).map((prediction) => ({
+          place_id: prediction.place_id,
+          name: prediction.structured_formatting?.main_text || prediction.description,
+          formatted_address: prediction.structured_formatting?.secondary_text || "",
+        }))
       );
     });
   };
+
+  // Where a picked suggestion is, as { lat, lng }, or null if the Geocoder
+  // can't place it.
+  const lookupPlace = (placeId) =>
+    geocoder
+      .geocode({ placeId })
+      .then(({ results }) => {
+        const location = results?.[0]?.geometry?.location;
+        return location ? { lat: location.lat(), lng: location.lng() } : null;
+      })
+      .catch(() => null);
 
   return {
     map,
