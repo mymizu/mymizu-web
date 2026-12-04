@@ -13,7 +13,9 @@ const LISTBOX_ID = "map-search-results";
 export function Search({ results, onSearch, onReset, onSearchResultClick }) {
   const intl = useIntl();
   const inputRef = useRef();
-  const debounced = useDebouncedCallback(onSearch, 500, { leading: true });
+  // Once typing pauses, not on the first keystroke as well: each search is a
+  // request to the API.
+  const debounced = useDebouncedCallback(onSearch, 300);
 
   // Escape hides the list without clearing what was typed; typing shows it.
   const [open, setOpen] = useState(true);

@@ -354,6 +354,50 @@ app.get("/get-clusters", async (req, res) => {
 
 //*
 
+// The map's place search (src/utils/placeSearch.js): mymizu's own, which
+// finds places and refill spots, rather than Google Places. lat and lng, the
+// map's centre, only rank nearby results first.
+// Tap::COOLING_SHELTER_CATEGORY_ID (backend)
+const COOLING_SHELTER_CATEGORY_ID = 6;
+
+const coordinateParam = (value, limit) => {
+  if (value === undefined || value === "") return undefined;
+  const number = Number(value);
+  return Number.isFinite(number) && Math.abs(number) <= limit ? number : undefined;
+};
+
+app.get("/search-places", async (req, res) => {
+  const query = String(req.query.query || "").trim().slice(0, 100);
+  if (!query) {
+    return res.status(200).send({ count: 0, matches: [] });
+  }
+
+  const params = { query };
+  const lat = coordinateParam(req.query.lat, 90);
+  const lng = coordinateParam(req.query.lng, 180);
+  if (lat !== undefined && lng !== undefined) {
+    params.current_latitude = lat;
+    params.current_longitude = lng;
+  }
+
+  try {
+    const data = await myMizuClient(getToken(req), getLanguage(req)).get("/api/places/search", params);
+    // A refill spot comes with its whole record; the map only needs its slug
+    // to open it. Cooling shelters are left out while their layer is off, as
+    // they are from the map.
+    const matches = (Array.isArray(data?.matches) ? data.matches : [])
+      .filter((match) => coolingSheltersEnabled || match.tap_details?.category_id !== COOLING_SHELTER_CATEGORY_ID)
+      .map(({ tap_details, ...match }) =>
+        tap_details ? { ...match, tap_details: { slug: tap_details.slug } } : match
+      );
+    res.status(200).send({ ...data, count: matches.length, matches });
+  } catch (e) {
+    res.status(e.response?.status === 429 ? 429 : 502).json({
+      message: "Unable to search places",
+    });
+  }
+});
+
 app.get("/get-refill-spot/:slug", async (req, res) => {
   try {
     const info = await myMizuClient(getToken(req), getLanguage(req)).get(`/api/taps/${req.params.slug}/`);
