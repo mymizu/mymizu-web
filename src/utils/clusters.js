@@ -1,6 +1,8 @@
 // Helpers for consuming the `GET .../clusters/all` category-segmented
 // cluster-tree payload (see Api\TapClusterController@all / PR #129).
 
+import { lngRangesOverlap } from "./inBounds";
+
 // Above this zoom we switch to real, individually-fetched taps (which
 // support click-through to the tap detail modal) instead of cluster nodes.
 export const MIN_ZOOM_FOR_INDIVIDUAL_TAPS = 15;
@@ -49,8 +51,8 @@ export function bboxIntersectsBounds(bbox, bounds) {
   return (
     bbox.min_lat <= nw.lat &&
     bbox.max_lat >= se.lat &&
-    bbox.min_lng <= se.lng &&
-    bbox.max_lng >= nw.lng
+    // The map's bounds can run past ±180 (see inBounds.js).
+    lngRangesOverlap(bbox.min_lng, bbox.max_lng, nw.lng, se.lng)
   );
 }
 
